@@ -58,7 +58,7 @@ static enum pm_set parameter_set(pTHX_ SV *arg)
 static void wipe_scalar(pTHX_ void *ptr)
 {
     SV *s = ptr;
-    pm_wipe(SvPVX(s), SvCUR(s));
+    pm_wipe(SvPVX(s), SvLEN(s));
     SvREFCNT_dec(s);
 }
 
