@@ -69,16 +69,17 @@ signature is detached, so you can store or send it separately. Anyone
 with the corresponding L<public key|Crypt::MLDSA::PublicKey> can verify
 the signature against the original message.
 
-Key objects survive C<fork> but cannot be shared across Perl threads
-or serialized with L<Storable>.
+Constructors return the base key class even when called on a subclass.
+Keys survive a native C<fork>. Perl threads and the emulated C<fork> on
+Windows do not inherit usable keys. L<Storable> cannot serialize keys.
 
 =head2 Signing and verification
 
 Messages, signatures and contexts are byte strings. Encode text explicitly.
 C<undef>, references, typeglobs and characters above 255 are invalid.
 
-Use the same C<context> for signing and verification. It defaults to
-C<''> and may contain up to 255 bytes.
+Use the same context for signing and verification. It may contain up to
+255 bytes. Omit it to use C<''>.
 
 C<verify> returns false for invalid signatures, including those of the
 wrong length. Invalid arguments and operational failures raise exceptions.

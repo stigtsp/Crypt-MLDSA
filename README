@@ -26,8 +26,9 @@ DESCRIPTION
     can store or send it separately. Anyone with the corresponding public
     key can verify the signature against the original message.
 
-    Key objects survive fork but cannot be shared across Perl threads or
-    serialized with Storable.
+    Constructors return the base key class even when called on a subclass.
+    Keys survive a native fork. Perl threads and the emulated fork on
+    Windows do not inherit usable keys. Storable cannot serialize keys.
 
  Signing and verification
 
@@ -35,8 +36,8 @@ DESCRIPTION
     explicitly. undef, references, typeglobs and characters above 255 are
     invalid.
 
-    Use the same context for signing and verification. It defaults to ''
-    and may contain up to 255 bytes.
+    Use the same context for signing and verification. It may contain up to
+    255 bytes. Omit it to use ''.
 
     verify returns false for invalid signatures, including those of the
     wrong length. Invalid arguments and operational failures raise

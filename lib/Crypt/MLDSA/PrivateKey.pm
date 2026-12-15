@@ -33,7 +33,7 @@ Returns an independent L<Crypt::MLDSA::PublicKey>.
 =head2 sign($message [, $context])
 
 Returns a detached signature using fresh randomness from L<Crypt::SysRandom>.
-C<context> defaults to C<''> and accepts up to 255 bytes.
+Omit C<$context> to use C<''>. An explicit C<undef> is invalid.
 
 =head2 export_seed
 

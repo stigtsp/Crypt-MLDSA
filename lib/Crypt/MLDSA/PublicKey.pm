@@ -23,8 +23,9 @@ Requires the exact public key length for the L<Crypt::MLDSA> parameter set.
 
 =head2 verify($signature, $message [, $context])
 
-Returns true if the signature matches the message and optional context,
-false otherwise. Invalid arguments and operational failures raise exceptions.
+Returns true if the signature matches the message and context, false otherwise.
+Omit C<$context> to use C<''>. An explicit C<undef> is invalid.
+Invalid arguments and operational failures raise exceptions.
 
 =head2 export_raw
 
