@@ -151,6 +151,15 @@ $sig = $original;
     ok $pk->verify($sk->sign($msg_arg, $args{ctx}), 'before', 'context'), 'context survives FETCH';
 }
 
+{
+    tie my $private, 'Fetch', sub { $sk };
+    tie my $public, 'Fetch', sub { $pk };
+    is Crypt::MLDSA::PrivateKey::export_seed($private), $seed, 'tied private key';
+    is Crypt::MLDSA::PrivateKey::public_key($private)->export_raw, $pk->export_raw, 'tied key derivation';
+    is Crypt::MLDSA::PublicKey::export_raw($public), $pk->export_raw, 'tied public key';
+    ok $public->verify($private->sign('tied'), 'tied'), 'tied signing and verification';
+}
+
 my $current = $sk;
 tie my $drop, 'Fetch', sub { undef $current; 'before' };
 ok $pk->verify($current->sign($drop), 'before'), 'key reference survives FETCH';

@@ -116,6 +116,7 @@ static MAGIC *find_key_magic(pTHX_ SV *self)
 
 static const pm_key *unwrap_key(pTHX_ SV *self, bool secret)
 {
+    SvGETMAGIC(self);
     MAGIC *mg = find_key_magic(aTHX_ self);
     const pm_key *key = mg ? (const pm_key *)mg->mg_ptr : NULL;
     if (!key || !!pm_seed(key) != secret || !SvOBJECT(SvRV(self)) ||
