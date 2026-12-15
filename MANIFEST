@@ -23,6 +23,7 @@ src/perl_mldsa_adapter.h
 t/api.t
 t/boundary.t
 t/lifetime.t
+t/taint.t
 t/vectors.pl
 t/vectors/manifest.json
 t/vectors/nist/LICENSE

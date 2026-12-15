@@ -81,11 +81,10 @@ static pm_bytes entropy(pTHX)
     SPAGAIN;
     SV *s = count == 1 ? POPs : NULL;
     PUTBACK;
-    if (!s || !SvPOK(s) || SvROK(s) || SvMAGICAL(s) ||
-        SvUTF8(s) || SvCUR(s) != PM_SEED)
-        croak("Crypt::SysRandom failed to return 32 bytes");
-    if (!SvTEMP(s) || SvREADONLY(s) || SvREFCNT(s) != 1)
+    if (s && (SvMAGICAL(s) || !SvTEMP(s) || SvREADONLY(s) || SvREFCNT(s) != 1))
         s = sv_mortalcopy(s);
+    if (!s || !SvPOK(s) || SvROK(s) || SvUTF8(s) || SvCUR(s) != PM_SEED)
+        croak("Crypt::SysRandom failed to return 32 bytes");
     return secret_bytes(aTHX_ s);
 }
 
