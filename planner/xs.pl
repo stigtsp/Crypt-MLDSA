@@ -3,7 +3,7 @@ use warnings;
 use Config;
 use ExtUtils::Manifest qw(maniread);
 
-die "Requires 64-bit little-endian ASCII Perl on Linux, macOS or Windows\n"
+die "OS unsupported (requires 64-bit little-endian ASCII Perl on Linux, macOS or Windows)\n"
     unless $^O =~ /\A(?:linux|darwin|MSWin32)\z/ && ord('A') == 65
     && $Config{ptrsize} == 8 && $Config{byteorder} =~ /^1234/
     && ($^O eq 'darwin' || $Config{archname} =~ /x86_64|amd64|aarch64|arm64|x64/i);
