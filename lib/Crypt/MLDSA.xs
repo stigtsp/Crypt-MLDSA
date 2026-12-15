@@ -16,6 +16,13 @@ typedef pm_bytes Context;
 
 static const Context empty_context = { (const uint8_t *)"", 0 };
 
+/* A tied FETCH can remove later arguments from their container. */
+static void pin_arguments(pTHX_ SV **args, I32 count)
+{
+    for (I32 i = 0; i < count; ++i)
+        sv_2mortal(SvREFCNT_inc(args[i]));
+}
+
 static SV *snapshot(pTHX_ SV *arg)
 {
     SV *s = sv_mortalcopy(arg);
@@ -214,6 +221,8 @@ SV *generate(class, enum pm_set set)
 
 SCOPE: ENABLE
 SV *from_seed(class, enum pm_set set, SeedBytes seed)
+  PREINIT:
+    pin_arguments(aTHX_ &ST(0), items);
   CODE:
     RETVAL = construct_key(aTHX_ set, TRUE, seed);
   OUTPUT: RETVAL
@@ -230,11 +239,15 @@ SV *public_key(PrivateKey key)
 
 SCOPE: ENABLE
 SV *mldsa_sign(KeyRef self, pm_bytes message, Context context = empty_context)
+  PREINIT:
+    pin_arguments(aTHX_ &ST(0), items);
   C_ARGS: aTHX_ self, message, context
 
 MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::PublicKey   PREFIX = mldsa_
 
 SV *from_raw(class, enum pm_set set, pm_bytes raw)
+  PREINIT:
+    pin_arguments(aTHX_ &ST(0), items);
   CODE:
     RETVAL = construct_key(aTHX_ set, FALSE, raw);
   OUTPUT: RETVAL
@@ -246,4 +259,6 @@ SV *export_raw(PublicKey key)
   OUTPUT: RETVAL
 
 bool mldsa_verify(KeyRef self, pm_bytes signature, pm_bytes message, Context context = empty_context)
+  PREINIT:
+    pin_arguments(aTHX_ &ST(0), items);
   C_ARGS: aTHX_ self, signature, message, context

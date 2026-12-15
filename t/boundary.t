@@ -133,6 +133,24 @@ ok $pk->verify($sig, $mutate), 'signature snapshot survives FETCH';
 is $sig, '';
 $sig = $original;
 
+{
+    my %args;
+    tie my $set_arg, 'Fetch', sub { %args = (); $set };
+    tie my $sig_arg, 'Fetch', sub { %args = (); $sig };
+    tie my $msg_arg, 'Fetch', sub { %args = (); 'before' };
+
+    $args{seed} = 's' x 32;
+    my $key = Crypt::MLDSA::PrivateKey->from_seed($set_arg, $args{seed});
+    is $key->export_seed, 's' x 32, 'seed survives FETCH';
+    $args{raw} = $pk->export_raw;
+    my $public = Crypt::MLDSA::PublicKey->from_raw($set_arg, $args{raw});
+    is $public->export_raw, $pk->export_raw, 'public key bytes survive FETCH';
+    $args{msg} = 'before';
+    ok $pk->verify($sig_arg, $args{msg}), 'message survives FETCH';
+    $args{ctx} = 'context';
+    ok $pk->verify($sk->sign($msg_arg, $args{ctx}), 'before', 'context'), 'context survives FETCH';
+}
+
 my $current = $sk;
 tie my $drop, 'Fetch', sub { undef $current; 'before' };
 ok $pk->verify($current->sign($drop), 'before'), 'key reference survives FETCH';
