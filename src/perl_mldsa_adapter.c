@@ -105,7 +105,7 @@ size_t pm_public_size(enum pm_set n)
     return (unsigned)n < PM_COUNT ? suites[n].pk : 0;
 }
 size_t pm_signature_size(const pm_key *k) { return k->suite->sig; }
-enum pm_set pm_parameter(const pm_key *k) { return (enum pm_set)(k->suite - suites); }
+enum pm_set pm_parameter_set(const pm_key *k) { return (enum pm_set)(k->suite - suites); }
 pm_bytes pm_public(const pm_key *k) { return (pm_bytes){ k->bytes, k->suite->pk }; }
 const uint8_t *pm_seed(const pm_key *k) { return k->seed; }
 

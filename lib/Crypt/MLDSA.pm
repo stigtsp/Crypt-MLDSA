@@ -31,27 +31,6 @@ sub backend_info ($class) {
     };
 }
 
-sub _arg_error ($message) {
-    # Verbose Carp traces can include the private seed.
-    my (undef, $file, $line) = caller 2;
-    die "$message at $file line $line.\n";
-}
-
-sub _args ($names, @args) {
-    _arg_error('Expected named arguments') if @args % 2;
-    my %values = map { $_ => undef } @$names;
-    while (@args) {
-        my ($name, $value) = splice @args, 0, 2;
-        _arg_error('Unknown option')
-            unless defined $name && ref($name) eq '' && exists $values{$name};
-        _arg_error("Duplicate option $name") if defined $values{$name};
-        _arg_error("Expected bytes for $name") unless defined $value && ref($value) eq '';
-        $values{$name} = $value;
-    }
-    $values{context} //= '';
-    return map { $values{$_} // _arg_error("Missing argument $_") } @$names;
-}
-
 package Crypt::MLDSA::_Key;
 
 sub CLONE_SKIP ($class) { 1 }
@@ -70,18 +49,14 @@ Crypt::MLDSA - Detached signatures with pure ML-DSA
 
     use Crypt::MLDSA;
 
-    my $sk = Crypt::MLDSA::PrivateKey->generate(parameter_set => 'ML-DSA-65');
+    my $sk = Crypt::MLDSA::PrivateKey->generate('ML-DSA-65');
     my $pk = $sk->public_key;
 
     my $message = 'payload';
     my $context = 'example.org/v1';
-    my $sig = $sk->sign(message => $message, context => $context);
+    my $sig = $sk->sign($message, $context);
 
-    die "Invalid signature\n" unless $pk->verify(
-        message   => $message,
-        context   => $context,
-        signature => $sig,
-    );
+    die "Invalid signature\n" unless $pk->verify($sig, $message, $context);
 
 =head1 DESCRIPTION
 

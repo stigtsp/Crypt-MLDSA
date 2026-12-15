@@ -73,15 +73,13 @@ for my $suite (qw(keyGen-FIPS204 sigVer-FIPS204 sigGen-FIPS204 sigGen-FIPS204-tr
                 next;
             }
             ++$executed;
-            my @set = (parameter_set => $set);
             my $key = octets($t->{$field}, $keylen);
             my $message = !$interface ? ''
                 : $interface == 3 ? octets($t->{mu}, 64) : octets($t->{message});
             my $ctx = $interface == 1 ? octets($t->{context}) : '';
-            my @input = (message => $message, context => $ctx);
             my $payload;
             if (!$interface) {
-                my $sk = Crypt::MLDSA::PrivateKey->from_seed(@set, seed => $key);
+                my $sk = Crypt::MLDSA::PrivateKey->from_seed($set, $key);
                 my $pk = octets($r->{pk}, $pklen);
                 ok $sk->public_key->export_raw eq $pk, "$id XS public key";
                 $payload = $pk . octets($r->{sk}, $sklen);
@@ -90,16 +88,16 @@ for my $suite (qw(keyGen-FIPS204 sigVer-FIPS204 sigGen-FIPS204 sigGen-FIPS204-tr
                 die $id unless JSON::PP::is_bool($r->{testPassed});
                 ++$rejected unless $r->{testPassed};
                 if ($interface == 1) {
-                    my $pk = Crypt::MLDSA::PublicKey->from_raw(@set, bytes => $key);
-                    is !!$pk->verify(signature => $sig, @input), !!$r->{testPassed}, "$id XS";
+                    my $pk = Crypt::MLDSA::PublicKey->from_raw($set, $key);
+                    is !!$pk->verify($sig, $message, $ctx), !!$r->{testPassed}, "$id XS";
                 }
                 $payload = $sig . pack('C', $r->{testPassed});
             } else {
                 my $rnd = $g->{deterministic} ? "\0" x 32 : octets($t->{rnd}, 32);
                 my $sig = octets($r->{signature}, $siglen);
                 if (!$keytype && $interface == 1) {
-                    my $sk = Crypt::MLDSA::PrivateKey->from_seed(@set, seed => $key);
-                    ok fixed_sign($sk, $rnd, @input) eq $sig, "$id XS signature";
+                    my $sk = Crypt::MLDSA::PrivateKey->from_seed($set, $key);
+                    ok fixed_sign($sk, $rnd, $message, $ctx) eq $sig, "$id XS signature";
                 }
                 $payload = $sig . $rnd;
             }

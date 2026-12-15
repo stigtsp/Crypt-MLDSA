@@ -6,18 +6,14 @@ SYNOPSIS
 
         use Crypt::MLDSA;
     
-        my $sk = Crypt::MLDSA::PrivateKey->generate(parameter_set => 'ML-DSA-65');
+        my $sk = Crypt::MLDSA::PrivateKey->generate('ML-DSA-65');
         my $pk = $sk->public_key;
     
         my $message = 'payload';
         my $context = 'example.org/v1';
-        my $sig = $sk->sign(message => $message, context => $context);
+        my $sig = $sk->sign($message, $context);
     
-        die "Invalid signature\n" unless $pk->verify(
-            message   => $message,
-            context   => $context,
-            signature => $sig,
-        );
+        die "Invalid signature\n" unless $pk->verify($sig, $message, $context);
 
 DESCRIPTION
 

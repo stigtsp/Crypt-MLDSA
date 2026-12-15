@@ -7,13 +7,14 @@
 #define PRIVATE_KEY "Crypt::MLDSA::PrivateKey"
 #define PUBLIC_KEY  "Crypt::MLDSA::PublicKey"
 
-#ifdef MULTIPLICITY
-#define CURRENT_INTERPRETER aTHX
-#else
-#define CURRENT_INTERPRETER NULL
-#endif
-
 typedef char fits_size_t[sizeof(STRLEN) <= sizeof(size_t) ? 1 : -1];
+typedef const pm_key *PrivateKey;
+typedef const pm_key *PublicKey;
+typedef SV *KeyRef;
+typedef pm_bytes SeedBytes;
+typedef pm_bytes Context;
+
+static const Context empty_context = { (const uint8_t *)"", 0 };
 
 static SV *snapshot(pTHX_ SV *arg)
 {
@@ -31,7 +32,14 @@ static pm_bytes octets(pTHX_ SV *arg)
     return (pm_bytes){ (const uint8_t *)data, len };
 }
 
-static enum pm_set parameter(pTHX_ SV *arg)
+static Context context_bytes(pTHX_ SV *arg)
+{
+    Context ctx = octets(aTHX_ arg);
+    if (ctx.len > 255) croak("Context exceeds 255 bytes");
+    return ctx;
+}
+
+static enum pm_set parameter_set(pTHX_ SV *arg)
 {
     pm_bytes s = octets(aTHX_ arg);
     if (memEQs(s.data, s.len, "ML-DSA-44")) return PM_44;
@@ -74,171 +82,168 @@ static pm_bytes entropy(pTHX)
     return secret_bytes(aTHX_ s);
 }
 
-typedef struct {
-    PerlInterpreter *owner;
-    pm_key *key;
-} Handle;
+static int invalidate_cloned_key(pTHX_ MAGIC *mg, CLONE_PARAMS *params)
+{
+    PERL_UNUSED_ARG(params);
+    mg->mg_ptr = NULL;
+    return 0;
+}
 
 static int release_key(pTHX_ SV *sv, MAGIC *mg)
 {
     PERL_UNUSED_ARG(sv);
-    Handle *h = (Handle *)mg->mg_ptr;
-    if (!h) return 0;
-    pm_key *key = h->key;
-    h->key = NULL;
-    if (h->owner == CURRENT_INTERPRETER) pm_free(key);
+    pm_free((pm_key *)mg->mg_ptr);
     return 0;
 }
 
-static const MGVTBL key_magic = { .svt_free = release_key };
+static MGVTBL key_magic = {
+    .svt_free = release_key,
+    .svt_dup = invalidate_cloned_key,
+};
 
-static MAGIC *find_magic(pTHX_ SV *self)
+static MAGIC *find_key_magic(pTHX_ SV *self)
 {
     if (!SvROK(self) || !SvMAGICAL(SvRV(self))) return NULL;
     return mg_findext(SvRV(self), PERL_MAGIC_ext, &key_magic);
 }
 
-static pm_key *unwrap(pTHX_ SV *self, bool secret)
+static const pm_key *unwrap_key(pTHX_ SV *self, bool secret)
 {
-    MAGIC *mg = find_magic(aTHX_ self);
-    Handle *h = mg ? (Handle *)mg->mg_ptr : NULL;
-    if (!h || h->owner != CURRENT_INTERPRETER || !h->key ||
-        !!pm_seed(h->key) != secret || !SvOBJECT(SvRV(self)) ||
+    MAGIC *mg = find_key_magic(aTHX_ self);
+    const pm_key *key = mg ? (const pm_key *)mg->mg_ptr : NULL;
+    if (!key || !!pm_seed(key) != secret || !SvOBJECT(SvRV(self)) ||
         SvSTASH(SvRV(self)) != gv_stashpv(secret ? PRIVATE_KEY : PUBLIC_KEY, 0))
         croak("Invalid or destroyed ML-DSA key");
-    return h->key;
+    return key;
 }
 
-static SV *construct(pTHX_ enum pm_set set, bool secret, pm_bytes input)
+static SV *construct_key(pTHX_ enum pm_set set, bool secret, pm_bytes input)
 {
     if (input.len != (secret ? PM_SEED : pm_public_size(set)))
         croak("Invalid %s length", secret ? "seed" : "public key");
 
     HV *stash = gv_stashpv(secret ? PRIVATE_KEY : PUBLIC_KEY, GV_ADD);
     SV *inner = sv_newmortal();
-    Handle empty = { CURRENT_INTERPRETER, NULL };
-    MAGIC *mg = sv_magicext(inner, NULL, PERL_MAGIC_ext, &key_magic,
-                            (const char *)&empty, sizeof(empty));
-    Handle *h = (Handle *)mg->mg_ptr;
-    int rc = pm_create(&h->key, set, secret, input);
+    MAGIC *mg = sv_magicext(inner, NULL, PERL_MAGIC_ext, &key_magic, NULL, 0);
+    mg->mg_flags |= MGf_DUP;
+    pm_key *key;
+    int rc = pm_create(&key, set, secret, input);
     if (rc) croak("Key creation: %s", pm_error(rc));
+    mg->mg_ptr = (char *)key;
 
     SV *self = sv_bless(newRV_inc(inner), stash);
     SvREADONLY_on(inner);
     return self;
 }
 
-MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA
+static SV *mldsa_sign(pTHX_ KeyRef self, pm_bytes message, Context context)
+{
+    pm_bytes rnd = entropy(aTHX);
+    /* Tied inputs and the RNG can run Perl. Unwrap the key last. */
+    PrivateKey key = unwrap_key(aTHX_ self, TRUE);
+    size_t len = pm_signature_size(key);
+    SV *sig = newSV(len);
+    int rc = pm_sign(key, (uint8_t *)SvPVX(sig), len, message, context, rnd);
+    if (rc) {
+        SvREFCNT_dec(sig);
+        croak("Signing: %s", pm_error(rc));
+    }
+    SvCUR_set(sig, len);
+    SvPOK_only(sig);
+    *SvEND(sig) = '\0';
+    return sig;
+}
+
+static bool mldsa_verify(pTHX_ KeyRef self, pm_bytes signature, pm_bytes message, Context context)
+{
+    PublicKey key = unwrap_key(aTHX_ self, FALSE);
+    int valid;
+    int rc = pm_verify(key, signature, message, context, &valid);
+    if (rc) croak("Verification: %s", pm_error(rc));
+    return valid;
+}
+
+MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA   PREFIX = pm
 PROTOTYPES: DISABLE
 
 #ifdef PM_NATIVE
 
-const char *
-_implementation()
-  CODE:
-    RETVAL = pm_implementation();
-  OUTPUT: RETVAL
+const char *pm_implementation()
 
 #endif
 
 MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::_Key
 
 TYPEMAP: <<END
-enum pm_set   T_PARAMETER
+enum pm_set   T_PARAMETER_SET
 pm_bytes      T_OCTETS
+Context       T_CONTEXT
+SeedBytes     T_SEED
+KeyRef        T_KEY_REF
+PrivateKey    T_PRIVATE_KEY
+PublicKey     T_PUBLIC_KEY
 
 INPUT
-T_PARAMETER
-    $var = parameter(aTHX_ $arg)
+T_PARAMETER_SET
+    $var = parameter_set(aTHX_ $arg)
 T_OCTETS
     $var = octets(aTHX_ $arg)
+T_CONTEXT
+    $var = context_bytes(aTHX_ $arg)
+T_SEED
+    $var = secret_bytes(aTHX_ snapshot(aTHX_ $arg))
+T_KEY_REF
+    $var = sv_mortalcopy($arg)
+T_PRIVATE_KEY
+    $var = unwrap_key(aTHX_ $arg, TRUE)
+T_PUBLIC_KEY
+    $var = unwrap_key(aTHX_ $arg, FALSE)
 END
 
-void
-DESTROY(SV *self)
+void DESTROY(SV *self)
   CODE:
-    MAGIC *mg = find_magic(aTHX_ self);
-    if (mg) release_key(aTHX_ SvRV(self), mg);
+    if (SvROK(self)) sv_unmagicext(SvRV(self), PERL_MAGIC_ext, &key_magic);
 
-MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::PrivateKey
+MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::PrivateKey   PREFIX = mldsa_
 
-SV *
-_generate(enum pm_set set)
+SCOPE: ENABLE
+SV *generate(class, enum pm_set set)
   CODE:
-    ENTER;
-    SAVETMPS;
-    RETVAL = construct(aTHX_ set, TRUE, entropy(aTHX));
-    FREETMPS;
-    LEAVE;
+    RETVAL = construct_key(aTHX_ set, TRUE, entropy(aTHX));
   OUTPUT: RETVAL
 
-SV *
-_from_seed(enum pm_set set, SV *seed)
+SCOPE: ENABLE
+SV *from_seed(class, enum pm_set set, SeedBytes seed)
   CODE:
-    ENTER;
-    SV *input = snapshot(aTHX_ seed);
-    RETVAL = construct(aTHX_ set, TRUE, secret_bytes(aTHX_ input));
-    LEAVE;
+    RETVAL = construct_key(aTHX_ set, TRUE, seed);
   OUTPUT: RETVAL
 
-SV *
-export_seed(SV *self)
+SV *export_seed(PrivateKey key)
   CODE:
-    pm_key *k = unwrap(aTHX_ self, TRUE);
-    RETVAL = newSVpvn((const char *)pm_seed(k), PM_SEED);
+    RETVAL = newSVpvn((const char *)pm_seed(key), PM_SEED);
   OUTPUT: RETVAL
 
-SV *
-public_key(SV *self)
+SV *public_key(PrivateKey key)
   CODE:
-    pm_key *k = unwrap(aTHX_ self, TRUE);
-    enum pm_set set = pm_parameter(k);
-    RETVAL = construct(aTHX_ set, FALSE, pm_public(k));
+    RETVAL = construct_key(aTHX_ pm_parameter_set(key), FALSE, pm_public(key));
   OUTPUT: RETVAL
 
-SV *
-_sign(SV *self, pm_bytes message, pm_bytes context)
+SCOPE: ENABLE
+SV *mldsa_sign(KeyRef self, pm_bytes message, Context context = empty_context)
+  C_ARGS: aTHX_ self, message, context
+
+MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::PublicKey   PREFIX = mldsa_
+
+SV *from_raw(class, enum pm_set set, pm_bytes raw)
   CODE:
-    if (context.len > 255) croak("Context exceeds 255 bytes");
-    ENTER;
-    SAVETMPS;
-    pm_bytes rnd = entropy(aTHX);
-    /* Unwrap last. Both tied inputs and the RNG can run Perl. */
-    pm_key *k = unwrap(aTHX_ self, TRUE);
-    size_t len = pm_signature_size(k);
-    SV *sig = sv_2mortal(newSV(len));
-    int rc = pm_sign(k, (uint8_t *)SvPVX(sig), len, message, context, rnd);
-    if (rc) croak("Signing: %s", pm_error(rc));
-    SvCUR_set(sig, len);
-    SvPOK_only(sig);
-    *SvEND(sig) = '\0';
-    RETVAL = SvREFCNT_inc(sig);
-    FREETMPS;
-    LEAVE;
+    RETVAL = construct_key(aTHX_ set, FALSE, raw);
   OUTPUT: RETVAL
 
-MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::PublicKey
-
-SV *
-_from_raw(enum pm_set set, pm_bytes raw)
+SV *export_raw(PublicKey key)
   CODE:
-    RETVAL = construct(aTHX_ set, FALSE, raw);
-  OUTPUT: RETVAL
-
-SV *
-export_raw(SV *self)
-  CODE:
-    pm_bytes raw = pm_public(unwrap(aTHX_ self, FALSE));
+    pm_bytes raw = pm_public(key);
     RETVAL = newSVpvn((const char *)raw.data, raw.len);
   OUTPUT: RETVAL
 
-bool
-_verify(SV *self, pm_bytes signature, pm_bytes message, pm_bytes context)
-  CODE:
-    if (context.len > 255) croak("Context exceeds 255 bytes");
-    pm_key *k = unwrap(aTHX_ self, FALSE);
-    int valid;
-    int rc = pm_verify(k, signature, message, context, &valid);
-    if (rc) croak("Verification: %s", pm_error(rc));
-    RETVAL = valid;
-  OUTPUT: RETVAL
+bool mldsa_verify(KeyRef self, pm_bytes signature, pm_bytes message, Context context = empty_context)
+  C_ARGS: aTHX_ self, signature, message, context

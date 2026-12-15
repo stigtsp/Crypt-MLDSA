@@ -23,23 +23,22 @@ for my $level (44, 65, 87) {
                 die $name if grep { $_ ne "InvalidSignature" && !exists $data->{notes}{$_} } keys %flags;
                 my $valid = $t->{result} eq 'valid';
                 ++$rejected unless $valid;
-                my @set = (parameter_set => $set);
                 my $seed = $sign ? octets($group->{privateSeed}) : undef;
                 if ($flags{IncorrectPrivateKeyLength}) {
-                    eval { Crypt::MLDSA::PrivateKey->from_seed(@set, seed => $seed) };
+                    eval { Crypt::MLDSA::PrivateKey->from_seed($set, $seed) };
                     like $@, qr/seed length/, $name;
                     next;
                 }
                 my $raw = octets($group->{publicKey});
                 if ($flags{IncorrectPublicKeyLength}) {
-                    eval { Crypt::MLDSA::PublicKey->from_raw(@set, bytes => $raw) };
+                    eval { Crypt::MLDSA::PublicKey->from_raw($set, $raw) };
                     like $@, qr/public key length/, $name;
                     next;
                 }
-                my $pk = Crypt::MLDSA::PublicKey->from_raw(@set, bytes => $raw);
+                my $pk = Crypt::MLDSA::PublicKey->from_raw($set, $raw);
                 my $sk;
                 if ($sign) {
-                    $sk = Crypt::MLDSA::PrivateKey->from_seed(@set, seed => $seed);
+                    $sk = Crypt::MLDSA::PrivateKey->from_seed($set, $seed);
                     ok $sk->public_key->export_raw eq $raw, "$name public key";
                 }
                 if ($flags{Internal}) {
@@ -48,9 +47,9 @@ for my $level (44, 65, 87) {
                     next;
                 }
                 my $sig = octets($t->{sig});
-                my @input = (message => octets($t->{msg}), context => octets($t->{ctx} // ''));
+                my @input = (octets($t->{msg}), octets($t->{ctx} // ''));
                 if ($flags{InvalidContext}) {
-                    eval { $sign ? $sk->sign(@input) : $pk->verify(@input, signature => $sig) };
+                    eval { $sign ? $sk->sign(@input) : $pk->verify($sig, @input) };
                     like $@, qr/Context exceeds/, $name;
                     next;
                 }
@@ -58,7 +57,7 @@ for my $level (44, 65, 87) {
                     my $rnd = octets($t->{rnd} // ('00' x 32));
                     ok fixed_sign($sk, $rnd, @input) eq $sig, "$name signature";
                 }
-                is !!$pk->verify(@input, signature => $sig), !!$valid, $name;
+                is !!$pk->verify($sig, @input), !!$valid, $name;
             }
         }
         is scalar keys %seen, $data->{numberOfTests}, "$set $kind count";

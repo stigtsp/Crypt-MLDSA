@@ -23,7 +23,7 @@ void pm_wipe(void *, size_t);
 void pm_free(pm_key *);
 size_t pm_public_size(enum pm_set);
 size_t pm_signature_size(const pm_key *);
-enum pm_set pm_parameter(const pm_key *);
+enum pm_set pm_parameter_set(const pm_key *);
 pm_bytes pm_public(const pm_key *);
 const uint8_t *pm_seed(const pm_key *);
 

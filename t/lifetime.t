@@ -2,12 +2,12 @@ use v5.24;
 use warnings;
 use Config;
 use Test::More;
-use Scalar::Util qw(weaken);
+use Scalar::Util qw(blessed weaken);
 use Storable ();
 use Crypt::MLDSA;
 
-my @set = (parameter_set => 'ML-DSA-87');
-my $sk = Crypt::MLDSA::PrivateKey->generate(@set);
+my $set = 'ML-DSA-87';
+my $sk = Crypt::MLDSA::PrivateKey->generate($set);
 my $pk = $sk->public_key;
 
 for my $key ($sk, $pk) {
@@ -21,7 +21,7 @@ for my $key ($sk, $pk) {
 }
 
 {
-    my $temp = Crypt::MLDSA::PrivateKey->from_seed(@set, seed => $sk->export_seed);
+    my $temp = Crypt::MLDSA::PrivateKey->from_seed($set, $sk->export_seed);
     my $public = $temp->public_key;
     my $weak = $temp;
     weaken $weak;
@@ -36,17 +36,29 @@ for my $key ($sk, $pk) {
 }
 
 SKIP: {
-    skip 'Perl without ithreads', 2 unless $Config{useithreads};
+    skip 'Perl without ithreads', 5 unless $Config{useithreads};
     require threads;
     my $thread = threads->create(sub {
-        my $inherited = eval { $sk->export_seed };
-        my $local = Crypt::MLDSA::PrivateKey->generate(@set);
-        my $sig = $local->sign(message => '');
-        return [$inherited, $local->public_key->verify(message => '', signature => $sig)];
+        my $local = Crypt::MLDSA::PrivateKey->generate($set);
+        my $sig = $local->sign('');
+        return [!blessed($sk) && !blessed($pk),
+                $local->public_key->verify($sig, '')];
     });
     my $result = $thread->join;
-    is $result->[0], undef, 'cloned key unavailable';
+    ok $result->[0], 'CLONE_SKIP excludes both key types';
     ok $result->[1], 'independent thread key';
+
+    no warnings 'redefine';
+    local *Crypt::MLDSA::_Key::CLONE_SKIP = sub { 0 };
+    my $errors = threads->create(sub {
+        eval { $sk->public_key };
+        my $error = $@;
+        eval { $pk->export_raw };
+        return [$error, $@];
+    })->join;
+    like $errors->[0], qr/Invalid or destroyed/, 'cloned private key is invalid';
+    like $errors->[1], qr/Invalid or destroyed/, 'cloned public key is invalid';
+    ok $pk->verify($sk->sign(''), ''), 'parent keys survive';
 }
 
 SKIP: {
@@ -55,7 +67,7 @@ SKIP: {
     die $! unless defined $pid;
     if (!$pid) {
         binmode STDOUT;
-        print $sk->sign(message => 'fork');
+        print $sk->sign('fork');
         require POSIX;
         STDOUT->flush;
         POSIX::_exit(0);
@@ -63,7 +75,7 @@ SKIP: {
     local $/;
     my $sig = <$pipe>;
     close $pipe or die 'child failed';
-    ok $pk->verify(message => 'fork', signature => $sig), 'child key';
-    isnt $sk->sign(message => 'fork'), $sig, 'fresh randomness';
+    ok $pk->verify($sig, 'fork'), 'child key';
+    isnt $sk->sign('fork'), $sig, 'fresh randomness';
 }
 done_testing;
