@@ -1,0 +1,12 @@
+/.work/
+/blib/
+/Build
+/Build.bat
+/_build/
+/MYMETA.*
+/lib/Crypt/MLDSA.c
+/lib/Crypt/MLDSA.o
+/lib/Crypt/MLDSA.obj
+/src/*.o
+/src/*.obj
+/Crypt-MLDSA-*
