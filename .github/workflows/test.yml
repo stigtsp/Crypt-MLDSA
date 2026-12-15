@@ -1,0 +1,29 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        perl: [latest]
+        include:
+          - os: ubuntu-latest
+            perl: '5.24'
+    name: ${{ matrix.os }} perl ${{ matrix.perl }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: ${{ matrix.perl }}
+          distribution: ${{ runner.os == 'Windows' && 'strawberry' || 'default' }}
+          install-modules-with: cpanm
+          install-modules: Dist::Build
+      - run: perl Build.PL
+      - run: perl Build
+      - run: perl Build test
