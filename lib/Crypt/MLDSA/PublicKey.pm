@@ -41,6 +41,10 @@ Returns the public key of a private key.
 Returns true if the signature is valid for the message and context,
 false otherwise. C<$context> defaults to C<''>.
 
+=head2 parameter_set
+
+Returns the parameter set name, such as C<ML-DSA-65>.
+
 =head2 export_raw
 
 Returns the raw FIPS 204 public key.

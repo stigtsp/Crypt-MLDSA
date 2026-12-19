@@ -15,6 +15,9 @@ typedef pm_bytes SeedBytes;
 typedef pm_bytes Context;
 
 static const Context empty_context = { (const uint8_t *)"", 0 };
+static const char *const set_names[PM_COUNT] = {
+    [PM_44] = "ML-DSA-44", [PM_65] = "ML-DSA-65", [PM_87] = "ML-DSA-87",
+};
 
 /* A tied FETCH can remove later arguments from their container. */
 static void pin_arguments(pTHX_ SV **args, I32 count)
@@ -49,9 +52,9 @@ static Context context_bytes(pTHX_ SV *arg)
 static enum pm_set parameter_set(pTHX_ SV *arg)
 {
     pm_bytes s = octets(aTHX_ arg);
-    if (memEQs(s.data, s.len, "ML-DSA-44")) return PM_44;
-    if (memEQs(s.data, s.len, "ML-DSA-65")) return PM_65;
-    if (memEQs(s.data, s.len, "ML-DSA-87")) return PM_87;
+    for (int n = 0; n < PM_COUNT; ++n)
+        if (s.len == strlen(set_names[n]) && memEQ(s.data, set_names[n], s.len))
+            return (enum pm_set)n;
     croak("Unsupported parameter set");
 }
 
@@ -227,6 +230,11 @@ SV *from_seed(class, enum pm_set set, SeedBytes seed)
     RETVAL = construct_key(aTHX_ set, TRUE, seed);
   OUTPUT: RETVAL
 
+const char *parameter_set(PrivateKey key)
+  CODE:
+    RETVAL = set_names[pm_parameter_set(key)];
+  OUTPUT: RETVAL
+
 SV *export_seed(PrivateKey key)
   CODE:
     RETVAL = newSVpvn((const char *)pm_seed(key), PM_SEED);
@@ -250,6 +258,11 @@ SV *from_raw(class, enum pm_set set, pm_bytes raw)
     pin_arguments(aTHX_ &ST(0), items);
   CODE:
     RETVAL = construct_key(aTHX_ set, FALSE, raw);
+  OUTPUT: RETVAL
+
+const char *parameter_set(PublicKey key)
+  CODE:
+    RETVAL = set_names[pm_parameter_set(key)];
   OUTPUT: RETVAL
 
 SV *export_raw(PublicKey key)

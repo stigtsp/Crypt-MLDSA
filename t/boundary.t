@@ -28,7 +28,8 @@ for my $case (
 }
 
 for my $case (['Crypt::MLDSA', 'backend_info'], [$sk, 'public_key'],
-              [$sk, 'export_seed'], [$pk, 'export_raw']) {
+              [$sk, 'export_seed'], [$pk, 'export_raw'],
+              [$sk, 'parameter_set'], [$pk, 'parameter_set']) {
     my ($obj, $method) = @$case;
     eval { $obj->$method('extra') };
     ok $@, "$method rejects extra arguments";

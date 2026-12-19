@@ -48,6 +48,10 @@ Returns a detached signature. C<$context> defaults to C<''>. Signing
 draws fresh randomness from L<Crypt::SysRandom>, so each call returns a
 different signature.
 
+=head2 parameter_set
+
+Returns the parameter set name, such as C<ML-DSA-65>.
+
 =head2 export_seed
 
 Returns the 32-byte seed. The seed is the private key: keep it secret.

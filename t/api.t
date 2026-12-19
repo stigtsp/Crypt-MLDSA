@@ -22,6 +22,7 @@ for my $level (sort keys %sizes) {
     my $copy = Crypt::MLDSA::PrivateKey->from_seed($set, $seed);
     is $copy->public_key->export_raw, $raw;
     my $imported = Crypt::MLDSA::PublicKey->from_raw($set, $raw);
+    is $_->parameter_set, $set, 'parameter set' for $sk, $copy, $pk, $imported;
 
     for my $n (0, 1, 135, 136, 137, 167, 168, 169, 256, 1048576) {
         my $msg = substr($octets x (1 + int($n / 256)), 0, $n);
