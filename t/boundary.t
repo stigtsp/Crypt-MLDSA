@@ -147,6 +147,14 @@ ok $pk->verify($sk->sign('', $tied), '', $tied), 'tied context';
     };
     ok $pk->verify($sk->sign('signed'), 'signed'), 'reentrant RNG';
     ok $rnd eq 'r' x 32, 'native cleanup preserves provider-owned bytes';
+
+    my $payload = 'signed';
+    my $victim = Crypt::MLDSA::PrivateKey->from_seed($set, $seed);
+    local *Crypt::SysRandom::random_bytes = sub { $payload = 'changed'; $rnd };
+    ok $pk->verify($sk->sign($payload), 'changed'), 'RNG runs before the message is read';
+    local *Crypt::SysRandom::random_bytes = sub { undef $victim; $rnd };
+    eval { $victim->sign('payload') };
+    like $@, qr/Invalid/, 'RNG runs before the key is read';
 }
 
 done_testing;

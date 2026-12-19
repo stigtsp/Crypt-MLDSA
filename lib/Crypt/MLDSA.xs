@@ -138,9 +138,8 @@ static SV *construct_key(pTHX_ enum pm_set set, bool secret, pm_bytes input)
     return self;
 }
 
-static SV *mldsa_sign(pTHX_ PrivateKey key, pm_bytes message, Context context)
+static SV *mldsa_sign(pTHX_ PrivateKey key, pm_bytes message, Context context, pm_bytes rnd)
 {
-    pm_bytes rnd = entropy(aTHX);
     size_t len = pm_signature_size(key);
     SV *sig = newSV(len);
     int rc = pm_sign(key, (uint8_t *)SvPVX(sig), len, message, context, rnd);
@@ -224,8 +223,13 @@ SV *public_key(PrivateKey key)
   OUTPUT: RETVAL
 
 SCOPE: ENABLE
-SV *mldsa_sign(PrivateKey key, pm_bytes message, Context context = empty_context)
-  C_ARGS: aTHX_ key, message, context
+SV *mldsa_sign(SV *self, SV *message, SV *context = NULL)
+  CODE:
+    /* The RNG runs Perl, so call it before reading the arguments. */
+    pm_bytes rnd = entropy(aTHX);
+    RETVAL = mldsa_sign(aTHX_ unwrap_key(aTHX_ self, TRUE), octets(aTHX_ message),
+        context ? context_bytes(aTHX_ context) : empty_context, rnd);
+  OUTPUT: RETVAL
 
 MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::PublicKey   PREFIX = mldsa_
 
