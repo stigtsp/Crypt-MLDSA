@@ -18,6 +18,18 @@ static const char *const set_names[PM_COUNT] = {
     [PM_44] = "ML-DSA-44", [PM_65] = "ML-DSA-65", [PM_87] = "ML-DSA-87",
 };
 
+/* A tied FETCH can remove later arguments from their container. */
+static void pin_arguments(pTHX_ SV **args, I32 count)
+{
+    for (I32 i = 0; i < count; ++i)
+        sv_2mortal(SvREFCNT_inc(args[i]));
+}
+
+static SV *snapshot(pTHX_ SV *arg)
+{
+    return sv_mortalcopy(arg);
+}
+
 static SV *byte_string(pTHX_ SV *s)
 {
     if (!SvOK(s) || SvROK(s) || isGV_with_GP(s))
@@ -27,10 +39,9 @@ static SV *byte_string(pTHX_ SV *s)
 
 static pm_bytes octets(pTHX_ SV *arg)
 {
-    /* Run magic once and leave the caller's scalar upgraded. */
-    if (SvGMAGICAL(arg) || SvUTF8(arg)) arg = sv_mortalcopy(arg);
+    SV *s = snapshot(aTHX_ arg);
     STRLEN len;
-    const char *data = SvPVbyte(byte_string(aTHX_ arg), len);
+    const char *data = SvPVbyte(byte_string(aTHX_ s), len);
     return (pm_bytes){ (const uint8_t *)data, len };
 }
 
@@ -173,7 +184,6 @@ const char *pm_implementation()
 TYPEMAP: <<END
 enum pm_set   T_PARAMETER_SET
 pm_bytes      T_OCTETS
-Context       T_CONTEXT
 SeedBytes     T_SEED
 PrivateKey    T_PRIVATE_KEY
 PublicKey     T_PUBLIC_KEY
@@ -183,10 +193,8 @@ T_PARAMETER_SET
     $var = parameter_set(aTHX_ $arg)
 T_OCTETS
     $var = octets(aTHX_ $arg)
-T_CONTEXT
-    $var = context_bytes(aTHX_ $arg)
 T_SEED
-    $var = secret_bytes(aTHX_ byte_string(aTHX_ sv_mortalcopy($arg)))
+    $var = secret_bytes(aTHX_ byte_string(aTHX_ snapshot(aTHX_ $arg)))
 T_PRIVATE_KEY
     $var = unwrap_key(aTHX_ $arg, TRUE)
 T_PUBLIC_KEY
@@ -203,6 +211,8 @@ SV *generate(class, enum pm_set set)
 
 SCOPE: ENABLE
 SV *from_seed(class, enum pm_set set, SeedBytes seed)
+  PREINIT:
+    pin_arguments(aTHX_ &ST(0), items);
   CODE:
     RETVAL = construct_key(aTHX_ set, TRUE, seed);
   OUTPUT: RETVAL
@@ -224,16 +234,23 @@ SV *public_key(PrivateKey key)
 
 SCOPE: ENABLE
 SV *mldsa_sign(SV *self, SV *message, SV *context = NULL)
+  PREINIT:
+    pin_arguments(aTHX_ &ST(0), items);
   CODE:
     /* The RNG runs Perl, so call it before reading the arguments. */
     pm_bytes rnd = entropy(aTHX);
-    RETVAL = mldsa_sign(aTHX_ unwrap_key(aTHX_ self, TRUE), octets(aTHX_ message),
-        context ? context_bytes(aTHX_ context) : empty_context, rnd);
+    SV *owner = snapshot(aTHX_ self);
+    pm_bytes msg = octets(aTHX_ message);
+    Context ctx = context ? context_bytes(aTHX_ context) : empty_context;
+    PrivateKey key = unwrap_key(aTHX_ owner, TRUE);
+    RETVAL = mldsa_sign(aTHX_ key, msg, ctx, rnd);
   OUTPUT: RETVAL
 
 MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::PublicKey   PREFIX = mldsa_
 
 SV *from_raw(class, enum pm_set set, pm_bytes raw)
+  PREINIT:
+    pin_arguments(aTHX_ &ST(0), items);
   CODE:
     RETVAL = construct_key(aTHX_ set, FALSE, raw);
   OUTPUT: RETVAL
@@ -249,5 +266,14 @@ SV *export_raw(PublicKey key)
     RETVAL = newSVpvn((const char *)raw.data, raw.len);
   OUTPUT: RETVAL
 
-bool mldsa_verify(PublicKey key, pm_bytes signature, pm_bytes message, Context context = empty_context)
-  C_ARGS: aTHX_ key, signature, message, context
+bool mldsa_verify(SV *self, SV *signature, SV *message, SV *context = NULL)
+  PREINIT:
+    pin_arguments(aTHX_ &ST(0), items);
+  CODE:
+    SV *owner = snapshot(aTHX_ self);
+    pm_bytes sig = octets(aTHX_ signature);
+    pm_bytes msg = octets(aTHX_ message);
+    Context ctx = context ? context_bytes(aTHX_ context) : empty_context;
+    PublicKey key = unwrap_key(aTHX_ owner, FALSE);
+    RETVAL = mldsa_verify(aTHX_ key, sig, msg, ctx);
+  OUTPUT: RETVAL

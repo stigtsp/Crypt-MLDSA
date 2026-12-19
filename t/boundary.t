@@ -128,6 +128,42 @@ ok $pk->verify($sig, $tied), 'tied message';
 ok $pk->verify($sk->sign('', $tied), '', $tied), 'tied context';
 
 {
+    my $message = 'a' x 99;
+    $message .= 'a';
+    tie my $context, 'Fetch', sub { substr($message, 0, 1) = 'b'; '' };
+    my $signed = $sk->sign($message, $context);
+    ok $pk->verify($signed, 'a' x 100), 'signing snapshots the message before context FETCH';
+    ok !$pk->verify($signed, $message), 'changed message does not verify';
+
+    $message = 'a' x 99;
+    $message .= 'a';
+    $signed = $sk->sign($message);
+    ok $pk->verify($signed, $message, $context), 'verification snapshots the message before context FETCH';
+}
+
+{
+    my %args;
+    tie my $set_arg, 'Fetch', sub { %args = (); $set };
+    $args{seed} = $seed;
+    is(Crypt::MLDSA::PrivateKey->from_seed($set_arg, $args{seed})->export_seed,
+        $seed, 'seed survives parameter set FETCH');
+    $args{raw} = $pk->export_raw;
+    is(Crypt::MLDSA::PublicKey->from_raw($set_arg, $args{raw})->export_raw,
+        $pk->export_raw, 'public key survives parameter set FETCH');
+
+    no warnings 'redefine';
+    local *Crypt::SysRandom::random_bytes = sub { %args = (); 'r' x 32 };
+    $args{message} = 'before';
+    my $signed = $sk->sign($args{message});
+    ok $pk->verify($signed, 'before'), 'message survives RNG callback';
+
+    tie my $signature, 'Fetch', sub { %args = (); $signed };
+    $args{message} = 'before';
+    ok $pk->verify($signature, $args{message}),
+        'message survives signature FETCH';
+}
+
+{
     tie my $private, 'Fetch', sub { $sk };
     tie my $public, 'Fetch', sub { $pk };
     is Crypt::MLDSA::PrivateKey::export_seed($private), $seed, 'tied private key';
