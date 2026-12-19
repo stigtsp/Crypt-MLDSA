@@ -10,3 +10,4 @@
 /src/*.o
 /src/*.obj
 /Crypt-MLDSA-*
+/dist.json

@@ -7,3 +7,4 @@
 ^lib/Crypt/MLDSA\.c$
 \.(o|obj|bak|tmp)$
 ~$
+^dist\.json$
