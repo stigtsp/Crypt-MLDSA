@@ -76,8 +76,6 @@ Sign with a L<private key|Crypt::MLDSA::PrivateKey> and verify with its
 L<public key|Crypt::MLDSA::PublicKey>. Signatures are detached: they do
 not contain the message.
 
-It builds on 64-bit Linux, macOS and Windows, on x86-64 and AArch64.
-
 =head2 Signing and verification
 
 Messages, signatures and contexts are byte strings. Encode text before
