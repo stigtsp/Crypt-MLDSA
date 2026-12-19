@@ -45,8 +45,7 @@ Returns the corresponding L<Crypt::MLDSA::PublicKey>.
 =head2 sign($message [, $context])
 
 Returns a detached signature. C<$context> defaults to C<''>. Signing
-draws fresh randomness from L<Crypt::SysRandom>, so each call returns a
-different signature.
+draws fresh randomness from L<Crypt::SysRandom>.
 
 =head2 parameter_set
 
