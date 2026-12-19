@@ -23,7 +23,26 @@ jobs:
           perl-version: ${{ matrix.perl }}
           distribution: ${{ runner.os == 'Windows' && 'strawberry' || 'default' }}
           install-modules-with: cpanm
+          install-modules-args: --from https://www.cpan.org
           install-modules: Dist::Build
       - run: perl Build.PL
       - run: perl Build
       - run: perl Build test
+
+  container:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/386, linux/s390x]
+    name: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
+      - run: >
+          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/src" -w /src
+          debian:trixie sh -ec '
+          apt-get -qq update;
+          apt-get -qq install -y --no-install-recommends ca-certificates cpanminus curl gcc libc6-dev make >/dev/null;
+          cpanm -q --notest --from https://www.cpan.org Dist::Build Crypt::SysRandom;
+          perl Build.PL; perl Build; perl Build test'
