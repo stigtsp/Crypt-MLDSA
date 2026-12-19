@@ -28,11 +28,6 @@ for my $key ($sk, $pk) {
     undef $temp;
     ok !defined $weak, 'public key does not retain private key';
     is $public->export_raw, $pk->export_raw, 'public key owns its bytes';
-    my $alias = $public;
-    $public->DESTROY;
-    $public->DESTROY;
-    eval { $alias->export_raw };
-    like $@, qr/destroyed/, 'destruction invalidates public key aliases';
 }
 
 SKIP: {
@@ -56,8 +51,8 @@ SKIP: {
         eval { $pk->export_raw };
         return [$error, $@];
     })->join;
-    like $errors->[0], qr/Invalid or destroyed/, 'cloned private key is invalid';
-    like $errors->[1], qr/Invalid or destroyed/, 'cloned public key is invalid';
+    like $errors->[0], qr/Invalid/, 'cloned private key is invalid';
+    like $errors->[1], qr/Invalid/, 'cloned public key is invalid';
     ok $pk->verify($sk->sign(''), ''), 'parent keys survive';
 }
 

@@ -10,7 +10,6 @@
 typedef char fits_size_t[sizeof(STRLEN) <= sizeof(size_t) ? 1 : -1];
 typedef const pm_key *PrivateKey;
 typedef const pm_key *PublicKey;
-typedef SV *KeyRef;
 typedef pm_bytes SeedBytes;
 typedef pm_bytes Context;
 
@@ -19,16 +18,8 @@ static const char *const set_names[PM_COUNT] = {
     [PM_44] = "ML-DSA-44", [PM_65] = "ML-DSA-65", [PM_87] = "ML-DSA-87",
 };
 
-/* A tied FETCH can remove later arguments from their container. */
-static void pin_arguments(pTHX_ SV **args, I32 count)
+static SV *byte_string(pTHX_ SV *s)
 {
-    for (I32 i = 0; i < count; ++i)
-        sv_2mortal(SvREFCNT_inc(args[i]));
-}
-
-static SV *snapshot(pTHX_ SV *arg)
-{
-    SV *s = sv_mortalcopy(arg);
     if (!SvOK(s) || SvROK(s) || isGV_with_GP(s))
         croak("Expected a byte string");
     return s;
@@ -36,9 +27,10 @@ static SV *snapshot(pTHX_ SV *arg)
 
 static pm_bytes octets(pTHX_ SV *arg)
 {
-    SV *s = snapshot(aTHX_ arg);
+    /* Run magic once and leave the caller's scalar upgraded. */
+    if (SvGMAGICAL(arg) || SvUTF8(arg)) arg = sv_mortalcopy(arg);
     STRLEN len;
-    const char *data = SvPVbyte(s, len);
+    const char *data = SvPVbyte(byte_string(aTHX_ arg), len);
     return (pm_bytes){ (const uint8_t *)data, len };
 }
 
@@ -123,7 +115,7 @@ static const pm_key *unwrap_key(pTHX_ SV *self, bool secret)
     const pm_key *key = mg ? (const pm_key *)mg->mg_ptr : NULL;
     if (!key || !!pm_seed(key) != secret || !SvOBJECT(SvRV(self)) ||
         SvSTASH(SvRV(self)) != gv_stashpv(secret ? PRIVATE_KEY : PUBLIC_KEY, 0))
-        croak("Invalid or destroyed ML-DSA key");
+        croak("Invalid ML-DSA key");
     return key;
 }
 
@@ -146,11 +138,9 @@ static SV *construct_key(pTHX_ enum pm_set set, bool secret, pm_bytes input)
     return self;
 }
 
-static SV *mldsa_sign(pTHX_ KeyRef self, pm_bytes message, Context context)
+static SV *mldsa_sign(pTHX_ PrivateKey key, pm_bytes message, Context context)
 {
     pm_bytes rnd = entropy(aTHX);
-    /* Tied inputs and the RNG can run Perl. Unwrap the key last. */
-    PrivateKey key = unwrap_key(aTHX_ self, TRUE);
     size_t len = pm_signature_size(key);
     SV *sig = newSV(len);
     int rc = pm_sign(key, (uint8_t *)SvPVX(sig), len, message, context, rnd);
@@ -164,9 +154,8 @@ static SV *mldsa_sign(pTHX_ KeyRef self, pm_bytes message, Context context)
     return sig;
 }
 
-static bool mldsa_verify(pTHX_ KeyRef self, pm_bytes signature, pm_bytes message, Context context)
+static bool mldsa_verify(pTHX_ PublicKey key, pm_bytes signature, pm_bytes message, Context context)
 {
-    PublicKey key = unwrap_key(aTHX_ self, FALSE);
     int valid;
     int rc = pm_verify(key, signature, message, context, &valid);
     if (rc) croak("Verification: %s", pm_error(rc));
@@ -182,14 +171,11 @@ const char *pm_implementation()
 
 #endif
 
-MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::_Key
-
 TYPEMAP: <<END
 enum pm_set   T_PARAMETER_SET
 pm_bytes      T_OCTETS
 Context       T_CONTEXT
 SeedBytes     T_SEED
-KeyRef        T_KEY_REF
 PrivateKey    T_PRIVATE_KEY
 PublicKey     T_PUBLIC_KEY
 
@@ -201,18 +187,12 @@ T_OCTETS
 T_CONTEXT
     $var = context_bytes(aTHX_ $arg)
 T_SEED
-    $var = secret_bytes(aTHX_ snapshot(aTHX_ $arg))
-T_KEY_REF
-    $var = sv_mortalcopy($arg)
+    $var = secret_bytes(aTHX_ byte_string(aTHX_ sv_mortalcopy($arg)))
 T_PRIVATE_KEY
     $var = unwrap_key(aTHX_ $arg, TRUE)
 T_PUBLIC_KEY
     $var = unwrap_key(aTHX_ $arg, FALSE)
 END
-
-void DESTROY(SV *self)
-  CODE:
-    if (SvROK(self)) sv_unmagicext(SvRV(self), PERL_MAGIC_ext, &key_magic);
 
 MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::PrivateKey   PREFIX = mldsa_
 
@@ -224,8 +204,6 @@ SV *generate(class, enum pm_set set)
 
 SCOPE: ENABLE
 SV *from_seed(class, enum pm_set set, SeedBytes seed)
-  PREINIT:
-    pin_arguments(aTHX_ &ST(0), items);
   CODE:
     RETVAL = construct_key(aTHX_ set, TRUE, seed);
   OUTPUT: RETVAL
@@ -246,16 +224,12 @@ SV *public_key(PrivateKey key)
   OUTPUT: RETVAL
 
 SCOPE: ENABLE
-SV *mldsa_sign(KeyRef self, pm_bytes message, Context context = empty_context)
-  PREINIT:
-    pin_arguments(aTHX_ &ST(0), items);
-  C_ARGS: aTHX_ self, message, context
+SV *mldsa_sign(PrivateKey key, pm_bytes message, Context context = empty_context)
+  C_ARGS: aTHX_ key, message, context
 
 MODULE = Crypt::MLDSA   PACKAGE = Crypt::MLDSA::PublicKey   PREFIX = mldsa_
 
 SV *from_raw(class, enum pm_set set, pm_bytes raw)
-  PREINIT:
-    pin_arguments(aTHX_ &ST(0), items);
   CODE:
     RETVAL = construct_key(aTHX_ set, FALSE, raw);
   OUTPUT: RETVAL
@@ -271,7 +245,5 @@ SV *export_raw(PublicKey key)
     RETVAL = newSVpvn((const char *)raw.data, raw.len);
   OUTPUT: RETVAL
 
-bool mldsa_verify(KeyRef self, pm_bytes signature, pm_bytes message, Context context = empty_context)
-  PREINIT:
-    pin_arguments(aTHX_ &ST(0), items);
-  C_ARGS: aTHX_ self, signature, message, context
+bool mldsa_verify(PublicKey key, pm_bytes signature, pm_bytes message, Context context = empty_context)
+  C_ARGS: aTHX_ key, signature, message, context

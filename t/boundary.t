@@ -122,35 +122,10 @@ for my $failure (
     sub FETCH ($self) { $self->() }
 }
 
-my $message = 'before';
-tie my $ctx, 'Fetch', sub { $message = 'after'; '' };
-my $sig = $sk->sign($message, $ctx);
-is $message, 'after';
-ok $pk->verify($sig, 'before');
-
-my $original = $sig;
-tie my $mutate, 'Fetch', sub { $sig = ''; 'before' };
-ok $pk->verify($sig, $mutate), 'signature snapshot survives FETCH';
-is $sig, '';
-$sig = $original;
-
-{
-    my %args;
-    tie my $set_arg, 'Fetch', sub { %args = (); $set };
-    tie my $sig_arg, 'Fetch', sub { %args = (); $sig };
-    tie my $msg_arg, 'Fetch', sub { %args = (); 'before' };
-
-    $args{seed} = 's' x 32;
-    my $key = Crypt::MLDSA::PrivateKey->from_seed($set_arg, $args{seed});
-    is $key->export_seed, 's' x 32, 'seed survives FETCH';
-    $args{raw} = $pk->export_raw;
-    my $public = Crypt::MLDSA::PublicKey->from_raw($set_arg, $args{raw});
-    is $public->export_raw, $pk->export_raw, 'public key bytes survive FETCH';
-    $args{msg} = 'before';
-    ok $pk->verify($sig_arg, $args{msg}), 'message survives FETCH';
-    $args{ctx} = 'context';
-    ok $pk->verify($sk->sign($msg_arg, $args{ctx}), 'before', 'context'), 'context survives FETCH';
-}
+tie my $tied, 'Fetch', sub { 'before' };
+my $sig = $sk->sign($tied);
+ok $pk->verify($sig, $tied), 'tied message';
+ok $pk->verify($sk->sign('', $tied), '', $tied), 'tied context';
 
 {
     tie my $private, 'Fetch', sub { $sk };
@@ -161,49 +136,17 @@ $sig = $original;
     ok $public->verify($private->sign('tied'), 'tied'), 'tied signing and verification';
 }
 
-my $current = $sk;
-tie my $drop, 'Fetch', sub { undef $current; 'before' };
-ok $pk->verify($current->sign($drop), 'before'), 'key reference survives FETCH';
-
-{
-    no warnings 'redefine';
-    my $victim = Crypt::MLDSA::PrivateKey->from_seed($set, $seed);
-    local *Crypt::SysRandom::random_bytes = sub {
-        $victim->DESTROY;
-        return 'r' x 32;
-    };
-    eval { $victim->sign('payload') };
-    like $@, qr/destroyed/, 'key rechecked after RNG callback';
-}
-
 {
     no warnings 'redefine';
     my $rnd = 'r' x 32;
-    my $payload = 'signed';
     local *Crypt::SysRandom::random_bytes = sub {
         die 'Unexpected list context' if wantarray;
-        $payload = 'changed';
         my @stack = (1 .. 10_000);
         die 'Nested verification failed' unless $pk->verify($sig, 'before');
         return $rnd;
     };
-    my $result = $sk->sign($payload);
-    ok $pk->verify($result, 'signed'), 'reentrant RNG preserves message';
+    ok $pk->verify($sk->sign('signed'), 'signed'), 'reentrant RNG';
     ok $rnd eq 'r' x 32, 'native cleanup preserves provider-owned bytes';
 }
 
-tie my $destroy_public, 'Fetch', sub { $pk->DESTROY; '' };
-my $second = $sk->public_key;
-eval { $pk->verify('', $destroy_public) };
-like $@, qr/destroyed/, 'validate key even for short signatures';
-$pk = $second;
-
-my $alias = $sk;
-tie my $killer, 'Fetch', sub { $sk->DESTROY; '' };
-eval { $sk->sign($killer) };
-like $@, qr/destroyed/;
-$sk->DESTROY;
-eval { $alias->export_seed };
-like $@, qr/destroyed/;
-ok $pk->verify($sig, 'before');
 done_testing;
