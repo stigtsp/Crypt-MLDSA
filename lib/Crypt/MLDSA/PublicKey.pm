@@ -30,9 +30,8 @@ Returns the key for a raw FIPS 204 public key. C<$set> is C<ML-DSA-44>,
 C<ML-DSA-65> or C<ML-DSA-87>. Dies unless C<$bytes> has the exact length
 for C<$set>.
 
-=head2 $private_key->public_key
-
-Returns the public key of a private key.
+L<Crypt::MLDSA::PrivateKey/public_key> returns the public key of a
+private key.
 
 =head1 METHODS
 
