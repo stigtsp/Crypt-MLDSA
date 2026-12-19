@@ -13,22 +13,36 @@ __END__
 
 Crypt::MLDSA::PublicKey - ML-DSA verification keys
 
+=head1 SYNOPSIS
+
+    use Crypt::MLDSA;
+
+    my $pk = Crypt::MLDSA::PublicKey->from_raw('ML-DSA-65', $raw);
+
+    die "Invalid signature\n"
+        unless $pk->verify($sig, 'payload', 'example.org/v1');
+
 =head1 CONSTRUCTOR
 
 =head2 from_raw($set, $bytes)
 
-Requires the exact public key length for the L<Crypt::MLDSA> parameter set.
+Returns the key for a raw FIPS 204 public key. C<$set> is C<ML-DSA-44>,
+C<ML-DSA-65> or C<ML-DSA-87>. Dies unless C<$bytes> has the exact length
+for C<$set>.
+
+=head2 Crypt::MLDSA::PrivateKey->public_key
+
+Returns the public key of a private key.
 
 =head1 METHODS
 
 =head2 verify($signature, $message [, $context])
 
-Returns true if the signature matches the message and context, false otherwise.
-Omit C<$context> to use C<''>. An explicit C<undef> is invalid.
-Invalid arguments and operational failures raise exceptions.
+Returns true if the signature is valid for the message and context,
+false otherwise. C<$context> defaults to C<''>.
 
 =head2 export_raw
 
-Returns the raw key bytes without the parameter set.
+Returns the raw FIPS 204 public key.
 
 =cut

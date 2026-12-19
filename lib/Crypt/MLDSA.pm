@@ -58,31 +58,45 @@ Crypt::MLDSA - Detached signatures with pure ML-DSA
 
     die "Invalid signature\n" unless $pk->verify($sig, $message, $context);
 
+    # Store and restore keys
+    my $seed = $sk->export_seed;    # 32 secret bytes
+    my $raw  = $pk->export_raw;     # 1952 bytes
+
+    $sk = Crypt::MLDSA::PrivateKey->from_seed('ML-DSA-65', $seed);
+    $pk = Crypt::MLDSA::PublicKey->from_raw('ML-DSA-65', $raw);
+
 =head1 DESCRIPTION
 
-C<Crypt::MLDSA> provides a Perl interface to ML-DSA, the post-quantum
-digital signature algorithm defined in L<FIPS 204|https://doi.org/10.6028/NIST.FIPS.204>.
-It uses the bundled mldsa-native library.
+C<Crypt::MLDSA> signs and verifies messages with ML-DSA, the post-quantum
+signature algorithm of L<FIPS 204|https://doi.org/10.6028/NIST.FIPS.204>,
+using the bundled mldsa-native library. It implements pure ML-DSA with
+randomized signing.
 
-Use a L<private key|Crypt::MLDSA::PrivateKey> to sign a message. The
-signature is detached, so you can store or send it separately. Anyone
-with the corresponding L<public key|Crypt::MLDSA::PublicKey> can verify
-the signature against the original message.
+Sign with a L<private key|Crypt::MLDSA::PrivateKey> and verify with its
+L<public key|Crypt::MLDSA::PublicKey>. Signatures are detached: they do
+not contain the message.
 
-Constructors return the base key class even when called on a subclass.
-Keys survive a native C<fork>. Perl threads and the emulated C<fork> on
-Windows do not inherit usable keys. L<Storable> cannot serialize keys.
+It builds on 64-bit Linux, macOS and Windows, on x86-64 and AArch64.
 
 =head2 Signing and verification
 
-Messages, signatures and contexts are byte strings. Encode text explicitly.
-C<undef>, references, typeglobs and characters above 255 are invalid.
+Messages, signatures and contexts are byte strings. Encode text before
+signing it. C<undef>, references, globs and characters above 255 raise
+an exception.
 
-Use the same context for signing and verification. It may contain up to
-255 bytes. Omit it to use C<''>.
+The context is at most 255 bytes and binds a signature to its purpose.
+Verification needs the same context as signing. It defaults to C<''>.
 
-C<verify> returns false for invalid signatures, including those of the
-wrong length. Invalid arguments and operational failures raise exceptions.
+C<verify> returns false for an invalid signature, including one of the
+wrong length. Every other error raises an exception.
+
+=head2 Keys
+
+Constructors return C<Crypt::MLDSA::PrivateKey> or
+C<Crypt::MLDSA::PublicKey> objects even when called on a subclass.
+
+Keys survive a native C<fork>. Perl threads and the emulated C<fork> on
+Windows do not inherit them. L<Storable> cannot serialize them.
 
 =head2 Sizes in bytes
 
@@ -93,8 +107,9 @@ wrong length. Invalid arguments and operational failures raise exceptions.
 
 =head2 Crypt::MLDSA->backend_info
 
-Returns a hash reference with version and build details, parameter sets,
-and randomness provider. C<implementation> is C<portable C>, C<AVX2>,
+Returns a hash reference describing the build: module version,
+mldsa-native release and commit, parameter sets, build options and
+randomness provider. C<implementation> is C<portable C>, C<AVX2>,
 C<NEON>, or C<NEON+SHA3>.
 
 =head1 AUTHOR

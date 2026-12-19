@@ -14,34 +14,45 @@ SYNOPSIS
         my $sig = $sk->sign($message, $context);
     
         die "Invalid signature\n" unless $pk->verify($sig, $message, $context);
+    
+        # Store and restore keys
+        my $seed = $sk->export_seed;    # 32 secret bytes
+        my $raw  = $pk->export_raw;     # 1952 bytes
+    
+        $sk = Crypt::MLDSA::PrivateKey->from_seed('ML-DSA-65', $seed);
+        $pk = Crypt::MLDSA::PublicKey->from_raw('ML-DSA-65', $raw);
 
 DESCRIPTION
 
-    Crypt::MLDSA provides a Perl interface to ML-DSA, the post-quantum
-    digital signature algorithm defined in FIPS 204
-    <https://doi.org/10.6028/NIST.FIPS.204>. It uses the bundled
-    mldsa-native library.
+    Crypt::MLDSA signs and verifies messages with ML-DSA, the post-quantum
+    signature algorithm of FIPS 204
+    <https://doi.org/10.6028/NIST.FIPS.204>, using the bundled mldsa-native
+    library. It implements pure ML-DSA with randomized signing.
 
-    Use a private key to sign a message. The signature is detached, so you
-    can store or send it separately. Anyone with the corresponding public
-    key can verify the signature against the original message.
+    Sign with a private key and verify with its public key. Signatures are
+    detached: they do not contain the message.
 
-    Constructors return the base key class even when called on a subclass.
-    Keys survive a native fork. Perl threads and the emulated fork on
-    Windows do not inherit usable keys. Storable cannot serialize keys.
+    It builds on 64-bit Linux, macOS and Windows, on x86-64 and AArch64.
 
  Signing and verification
 
-    Messages, signatures and contexts are byte strings. Encode text
-    explicitly. undef, references, typeglobs and characters above 255 are
-    invalid.
+    Messages, signatures and contexts are byte strings. Encode text before
+    signing it. undef, references, globs and characters above 255 raise an
+    exception.
 
-    Use the same context for signing and verification. It may contain up to
-    255 bytes. Omit it to use ''.
+    The context is at most 255 bytes and binds a signature to its purpose.
+    Verification needs the same context as signing. It defaults to ''.
 
-    verify returns false for invalid signatures, including those of the
-    wrong length. Invalid arguments and operational failures raise
-    exceptions.
+    verify returns false for an invalid signature, including one of the
+    wrong length. Every other error raises an exception.
+
+ Keys
+
+    Constructors return Crypt::MLDSA::PrivateKey or Crypt::MLDSA::PublicKey
+    objects even when called on a subclass.
+
+    Keys survive a native fork. Perl threads and the emulated fork on
+    Windows do not inherit them. Storable cannot serialize them.
 
  Sizes in bytes
 
@@ -52,9 +63,10 @@ DESCRIPTION
 
  Crypt::MLDSA->backend_info
 
-    Returns a hash reference with version and build details, parameter
-    sets, and randomness provider. implementation is portable C, AVX2,
-    NEON, or NEON+SHA3.
+    Returns a hash reference describing the build: module version,
+    mldsa-native release and commit, parameter sets, build options and
+    randomness provider. implementation is portable C, AVX2, NEON, or
+    NEON+SHA3.
 
 AUTHOR
 
